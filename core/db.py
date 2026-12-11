@@ -116,6 +116,9 @@ class Article(Base):
 _engine_kwargs = {"pool_pre_ping": True}
 if config.DATABASE_URL.startswith("sqlite"):
     _engine_kwargs["connect_args"] = {"check_same_thread": False}
+elif "+psycopg" in config.DATABASE_URL:
+    # Supabase/pgbouncer transaction pooling does not support server-side prepared statements.
+    _engine_kwargs["connect_args"] = {"prepare_threshold": None}
 engine = create_engine(config.DATABASE_URL, **_engine_kwargs)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 

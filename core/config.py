@@ -44,8 +44,11 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 # Database: PostgreSQL in production, SQLite for local development.
 DATABASE_URL = _env("DATABASE_URL", f"sqlite:///{DATA_DIR / 'app.db'}")
-if DATABASE_URL.startswith("postgres://"):  # Render/Heroku style URL
-    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg2://", 1)
+# Use the psycopg 3 driver (wheels for all current Python versions).
+for _prefix in ("postgres://", "postgresql://", "postgresql+psycopg2://"):
+    if DATABASE_URL.startswith(_prefix):
+        DATABASE_URL = "postgresql+psycopg://" + DATABASE_URL[len(_prefix):]
+        break
 
 # File storage: "local" (a persistent disk) or "s3" (AWS S3 / Cloudflare R2 / any S3 API)
 STORAGE_BACKEND = _env("STORAGE_BACKEND", "local").lower()
