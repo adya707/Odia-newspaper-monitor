@@ -80,6 +80,12 @@ with st.sidebar:
         st.rerun()
     if not config.AI_ENABLED:
         st.warning("ANTHROPIC_API_KEY is not set on the server; processing is disabled.")
+    if USER["is_admin"]:
+        db_kind = "PostgreSQL" if config.DATABASE_URL.startswith("postgres") else "SQLite (temporary)"
+        st.caption(f"Database: {db_kind} · Files: {config.STORAGE_BACKEND}")
+        if not config.DATABASE_URL.startswith("postgres") or config.STORAGE_BACKEND != "s3":
+            st.warning("Data is stored on the app's temporary disk and is lost on restart. "
+                       "Set DATABASE_URL and STORAGE_BACKEND=s3 in Secrets.")
 
 
 # ----------------------------------------------------------------------------- upload
