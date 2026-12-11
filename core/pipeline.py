@@ -26,6 +26,8 @@ from .storage import storage, user_key
 
 log = logging.getLogger(__name__)
 _running: dict[int, threading.Thread] = {}
+# One job at a time: the free host has little memory, so further jobs wait in a queue.
+_job_lock = threading.Lock()
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -114,9 +116,22 @@ def _process_page(pdf_bytes: bytes, index: int, newspaper: str, pub_date: dt.dat
             continue
         a["rect"] = [rect.x0, rect.y0, rect.x1, rect.y1]
         arts.append(a)
+    del pix, jpeg, ocr
     doc.close()
+    _free_memory()
     printed = re.sub(r"\D", "", _odia_digits_to_ascii(result.get("printed_page", "")))
     return {"index": index, "printed_page": printed, "articles": arts}
+
+
+def _free_memory() -> None:
+    """Drop MuPDF's resource cache and collect garbage (the free host has ~1 GB RAM)."""
+    import gc
+
+    try:
+        pymupdf.TOOLS.store_shrink(100)
+    except Exception:
+        pass
+    gc.collect()
 
 
 def _odia_digits_to_ascii(s: str) -> str:
@@ -199,6 +214,7 @@ def build_job_reports(job_id: int) -> None:
                 clip_jpeg(src_doc[a.pdf_page - 1], pymupdf.Rect(a.bbox), dpi=110),
             )
             src_doc.close()
+            _free_memory()
             singles.append((pdf_name, single))
             rows.append(dict(
                 newspaper=a.newspaper, pub_date=a.pub_date, page=a.page_label, headline_or=a.headline_or,
@@ -221,6 +237,18 @@ def build_job_reports(job_id: int) -> None:
 
 
 def run_job(job_id: int) -> None:
+    if not _job_lock.acquire(blocking=False):
+        with session_scope() as s:
+            job = s.get(Job, job_id)
+            job.status, job.message = "queued", "Waiting for the previous report to finish"
+        _job_lock.acquire()
+    try:
+        _run_job(job_id)
+    finally:
+        _job_lock.release()
+
+
+def _run_job(job_id: int) -> None:
     try:
         with session_scope() as s:
             job = s.get(Job, job_id)

@@ -154,6 +154,7 @@ def build_report(report_date: dt.date, papers: list[str], articles: list[Article
         if key not in cache:
             cache[key] = pymupdf.open(stream=a.src_pdf, filetype="pdf")
         add_article_page(doc, a, cache[key])
+        pymupdf.TOOLS.store_shrink(100)
     for d in cache.values():
         d.close()
     out = doc.tobytes(garbage=3, deflate=True)

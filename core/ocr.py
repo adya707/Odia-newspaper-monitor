@@ -13,8 +13,7 @@ from PIL import Image
 
 from . import config
 
-if config.OCR_WORKERS > 1:
-    os.environ.setdefault("OMP_THREAD_LIMIT", "1")  # parallelise across pages instead of inside Tesseract
+os.environ.setdefault("OMP_THREAD_LIMIT", "1")  # lower memory; we parallelise across pages instead
 
 
 @dataclass
@@ -100,6 +99,8 @@ def ocr_page(page: pymupdf.Page, dpi: int | None = None) -> PageOCR:
     data = pytesseract.image_to_data(
         img, lang=config.OCR_LANG, config="--psm 3", output_type=pytesseract.Output.DICT
     )
+    img.close()
+    del img
     scale = 72.0 / dpi
     groups: dict[int, dict] = {}
     for i, word in enumerate(data["text"]):
