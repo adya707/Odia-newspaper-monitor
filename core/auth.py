@@ -44,9 +44,21 @@ def set_password(user_id: int, password: str) -> None:
 
 
 def ensure_admin() -> None:
-    """Create the first admin from ADMIN_USERNAME / ADMIN_PASSWORD when the user table is empty."""
+    """Create the first admin from ADMIN_USERNAME / ADMIN_PASSWORD when the user table is empty.
+
+    With ADMIN_RESET=1 the admin's password is reset to ADMIN_PASSWORD on start (and the account is
+    re-activated). Remove ADMIN_RESET again after signing in.
+    """
+    if not config.ADMIN_PASSWORD:
+        return
+    name = config.ADMIN_USERNAME.strip().lower()
     with session_scope() as s:
-        if s.query(User).count() > 0:
+        if config.ADMIN_RESET:
+            u = s.query(User).filter(User.username == name).first()
+            if u:
+                u.password_hash = hash_password(config.ADMIN_PASSWORD)
+                u.is_admin = u.is_active = True
+                return
+        elif s.query(User).count() > 0:
             return
-    if config.ADMIN_PASSWORD:
-        create_user(config.ADMIN_USERNAME, config.ADMIN_PASSWORD, "Administrator", is_admin=True)
+    create_user(name, config.ADMIN_PASSWORD, "Administrator", is_admin=True)

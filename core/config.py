@@ -63,6 +63,7 @@ MONITORED_PAPERS = [
 # First admin account, created automatically on first start if no users exist.
 ADMIN_USERNAME = _env("ADMIN_USERNAME", "admin")
 ADMIN_PASSWORD = _env("ADMIN_PASSWORD")
+ADMIN_RESET = _env("ADMIN_RESET", "0") == "1"  # reset the admin password to ADMIN_PASSWORD on start
 
 # Issue categories used for classification and the dashboard.
 CATEGORIES = [
