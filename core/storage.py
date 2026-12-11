@@ -57,6 +57,7 @@ class S3Storage:
 
         self.client = boto3.client(
             "s3", endpoint_url=config.S3_ENDPOINT_URL, region_name=config.S3_REGION,
+            aws_access_key_id=config.AWS_ACCESS_KEY_ID, aws_secret_access_key=config.AWS_SECRET_ACCESS_KEY,
             config=Config(s3={"addressing_style": config.S3_ADDRESSING_STYLE}),
         )
 
