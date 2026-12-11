@@ -1,4 +1,6 @@
 [server]
+# Code updates take effect on "Reboot app"; live module reloading breaks running background jobs.
+fileWatcherType = "none"
 maxUploadSize = 500
 headless = true
 enableXsrfProtection = true
