@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 os.environ.setdefault("DATA_DIR", tempfile.mkdtemp())
-os.environ.setdefault("ANTHROPIC_API_KEY", "mock")
+os.environ.setdefault("ANTHROPIC_API_KEY", "sk-ant-mock-0000000000000000")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core import config, db, pipeline  # noqa: E402

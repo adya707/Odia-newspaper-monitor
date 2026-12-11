@@ -86,15 +86,26 @@ def _article_rect(page_rect: pymupdf.Rect, blocks: dict, ids: list[int], extra: 
 
 
 # ----------------------------------------------------------------------------- processing
-def _process_page(pdf_bytes: bytes, index: int, newspaper: str, pub_date: dt.date) -> dict:
+def _process_page(pdf_bytes: bytes, index: int, newspaper: str, pub_date: dt.date, status=None) -> dict:
+    import time
+
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     page = doc[index]
+    n = doc.page_count
+    if status:
+        status(f"{newspaper}: reading text (OCR) on page {index + 1} of {n}")
+    t0 = time.time()
     ocr = ocr_page(page)
+    log.info("%s p%s OCR %.0fs, %d blocks", newspaper, index + 1, time.time() - t0, len(ocr.blocks))
+    if status:
+        status(f"{newspaper}: Claude is analysing page {index + 1} of {n}")
+    t0 = time.time()
     w, h = resized_size(int(page.rect.width * 4), int(page.rect.height * 4))
     zoom = w / page.rect.width
     pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
     jpeg = pix.tobytes("jpeg", jpg_quality=82)
     result = analyze_page(jpeg, (pix.width, pix.height), ocr, newspaper, pub_date.strftime("%d.%m.%Y"), index + 1)
+    log.info("%s p%s AI %.0fs, %d articles", newspaper, index + 1, time.time() - t0, len(result.get("articles", [])))
     blocks = {b.id: b for b in ocr.blocks}
     arts = []
     for a in result.get("articles", []):
@@ -112,7 +123,7 @@ def _odia_digits_to_ascii(s: str) -> str:
     return s.translate(str.maketrans("୦୧୨୩୪୫୬୭୮୯", "0123456789"))
 
 
-def process_edition(edition_id: int, progress_cb=None) -> None:
+def process_edition(edition_id: int, progress_cb=None, status_cb=None) -> None:
     with session_scope() as s:
         ed = s.get(Edition, edition_id)
         ed.status = "running"
@@ -133,7 +144,7 @@ def process_edition(edition_id: int, progress_cb=None) -> None:
 
     seen: set[str] = set()
     with ThreadPoolExecutor(max_workers=max(1, config.OCR_WORKERS)) as pool:
-        futures = [pool.submit(_process_page, data, i, newspaper, pub_date) for i in range(n)]
+        futures = [pool.submit(_process_page, data, i, newspaper, pub_date, status_cb) for i in range(n)]
         for fut in as_completed(futures):
             res = fut.result()
             with session_scope() as s:
@@ -233,7 +244,7 @@ def run_job(job_id: int) -> None:
                 label = f"{ed.newspaper} {ed.pub_date:%d.%m.%Y}"
             update(f"Reading {label}")
             try:
-                process_edition(eid, progress_cb=lambda: update(None))
+                process_edition(eid, progress_cb=lambda: update(None), status_cb=update)
             except Exception as e:  # keep going with the other newspapers
                 log.exception("edition %s failed", eid)
                 with session_scope() as s:
