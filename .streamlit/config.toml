@@ -1,0 +1,10 @@
+[server]
+maxUploadSize = 500
+headless = true
+enableXsrfProtection = true
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+primaryColor = "#1F3864"

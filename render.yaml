@@ -1,0 +1,38 @@
+# Render Blueprint: one Docker web service + persistent disk + PostgreSQL.
+# Deploy: Render dashboard > New > Blueprint > pick this repo. Then set ANTHROPIC_API_KEY and ADMIN_PASSWORD.
+services:
+  - type: web
+    name: peoples-problem
+    runtime: docker
+    plan: standard          # 2 GB RAM; OCR of broadsheet pages needs more than the free tier
+    region: singapore
+    healthCheckPath: /_stcore/health
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 10
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: peoples-problem-db
+          property: connectionString
+      - key: STORAGE_BACKEND
+        value: local
+      - key: DATA_DIR
+        value: /var/data
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ANTHROPIC_MODEL
+        value: claude-opus-5-5
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: OCR_WORKERS
+        value: "2"
+
+databases:
+  - name: peoples-problem-db
+    plan: basic-256mb
+    region: singapore
+    databaseName: odia_monitor
