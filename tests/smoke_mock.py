@@ -50,6 +50,7 @@ with db.session_scope() as s:
     job = s.get(db.Job, jid)
     print(job.status, job.message[:500])
     out = sys.argv[3] if len(sys.argv) > 3 else "/tmp/smoke"
+    os.makedirs(out, exist_ok=True)
     for k in (job.pdf_key, job.excel_key, job.zip_key):
         if k:
             open(os.path.join(out, os.path.basename(k)), "wb").write(storage.get(k)); print("wrote", k)

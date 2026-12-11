@@ -1,9 +1,9 @@
 FROM python:3.13-slim
 
-# Tesseract with Odia + English, OCRmyPDF (with Ghostscript/unpaper), fonts for Odia
+# Tesseract with Odia + English, OCRmyPDF (with Ghostscript/unpaper), Poppler (repairs damaged PDFs), fonts for Odia
 RUN apt-get update && apt-get install -y --no-install-recommends \
         tesseract-ocr tesseract-ocr-ori tesseract-ocr-eng \
-        ocrmypdf ghostscript unpaper pngquant \
+        ocrmypdf ghostscript unpaper pngquant poppler-utils \
         fonts-noto-core \
     && rm -rf /var/lib/apt/lists/*
 

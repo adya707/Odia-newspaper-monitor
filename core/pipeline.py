@@ -19,7 +19,7 @@ import pymupdf
 from . import config
 from .ai import analyze_page, resized_size
 from .db import Article, Edition, Job, session_scope
-from .ocr import ocr_page, ocrmypdf_preprocess, is_scanned, validate_pdf
+from .ocr import needs_repair, ocr_page, ocrmypdf_preprocess, is_scanned, repair_pdf, validate_pdf
 from .report_excel import build_excel
 from .report_pdf import ArticleRef, build_report, build_single_article, clip_jpeg
 from .storage import storage, user_key
@@ -121,10 +121,16 @@ def process_edition(edition_id: int, progress_cb=None) -> None:
     data = storage.get(key)
     doc = validate_pdf(data)
     scanned = is_scanned(doc)
-    if scanned:
-        data = ocrmypdf_preprocess(data)
-        storage.put(key.replace("/source.pdf", "/processed.pdf"), data)
+    processed = False
+    if needs_repair(doc):
+        log.warning("Edition %s has damaged page content; rewriting it with pdftocairo", edition_id)
+        data, processed = repair_pdf(data), True
         doc = pymupdf.open(stream=data, filetype="pdf")
+    if scanned:
+        data, processed = ocrmypdf_preprocess(data), True
+        doc = pymupdf.open(stream=data, filetype="pdf")
+    if processed:
+        storage.put(key.replace("/source.pdf", "/processed.pdf"), data)
     n = doc.page_count
     doc.close()
     with session_scope() as s:
@@ -160,7 +166,7 @@ def process_edition(edition_id: int, progress_cb=None) -> None:
 
 def edition_pdf_bytes(ed: Edition) -> bytes:
     processed = ed.storage_key.replace("/source.pdf", "/processed.pdf")
-    return storage.get(processed) if ed.is_scanned and storage.exists(processed) else storage.get(ed.storage_key)
+    return storage.get(processed) if storage.exists(processed) else storage.get(ed.storage_key)
 
 
 def build_job_reports(job_id: int) -> None:

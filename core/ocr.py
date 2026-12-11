@@ -62,6 +62,38 @@ def is_scanned(doc: pymupdf.Document, sample: int = 4) -> bool:
     return chars < 200 * n
 
 
+def needs_repair(doc: pymupdf.Document) -> bool:
+    """True when MuPDF reports content-stream errors while rendering, which means it silently drops
+    headlines/photos (seen with Samay e-paper PDFs: 'unknown colorspace R23', broken inline images)."""
+    pymupdf.TOOLS.mupdf_display_errors(False)
+    for page in doc:
+        pymupdf.TOOLS.mupdf_warnings(reset=True)
+        page.get_pixmap(dpi=15, alpha=False)
+        if pymupdf.TOOLS.mupdf_warnings(reset=True):
+            return True
+    return False
+
+
+def repair_pdf(data: bytes) -> bytes:
+    """Rewrite a PDF with Poppler (pdftocairo), which renders these damaged pages correctly.
+
+    Returns the original bytes if pdftocairo is unavailable or fails.
+    """
+    with tempfile.TemporaryDirectory() as td:
+        src, dst = os.path.join(td, "in.pdf"), os.path.join(td, "out.pdf")
+        with open(src, "wb") as f:
+            f.write(data)
+        try:
+            subprocess.run(["pdftocairo", "-pdf", src, dst], capture_output=True, timeout=900)
+            with open(dst, "rb") as f:
+                out = f.read()
+            fixed = pymupdf.open(stream=out, filetype="pdf")
+            ok = fixed.page_count == pymupdf.open(stream=data, filetype="pdf").page_count
+            return out if ok else data
+        except Exception:
+            return data
+
+
 def ocrmypdf_preprocess(data: bytes) -> bytes:
     """Deskew/rotate scanned PDFs and add a searchable Odia text layer with OCRmyPDF.
 
