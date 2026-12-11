@@ -13,7 +13,8 @@ from PIL import Image
 
 from . import config
 
-os.environ.setdefault("OMP_THREAD_LIMIT", "1")  # we parallelise across pages instead
+if config.OCR_WORKERS > 1:
+    os.environ.setdefault("OMP_THREAD_LIMIT", "1")  # parallelise across pages instead of inside Tesseract
 
 
 @dataclass
