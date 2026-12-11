@@ -1,0 +1,6 @@
+tesseract-ocr
+tesseract-ocr-ori
+tesseract-ocr-eng
+ocrmypdf
+ghostscript
+fonts-noto-core

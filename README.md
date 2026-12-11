@@ -86,6 +86,39 @@ Everything runs in the cloud. Your computer is only needed for the browser.
 **Optional S3/R2 storage:** set `STORAGE_BACKEND=s3`, `S3_BUCKET`, `S3_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`
 and `AWS_SECRET_ACCESS_KEY`. You can then remove the disk from `render.yaml`.
 
+## Free deployment (Streamlit Community Cloud + Neon + Cloudflare R2)
+
+This option has no hosting cost. The free tiers have small memory limits, the app sleeps when idle,
+and the disk is wiped on restart. That's why the database and files live on free external services.
+
+1. **Database:** create a free Postgres project at neon.tech and copy its connection string.
+2. **File storage:** create a free Cloudflare R2 bucket and an R2 API token (Access Key ID and Secret).
+3. **App:** sign in at share.streamlit.io with GitHub, choose **Create app**, pick this repository, branch
+   `main`, file `app.py`. Under **Advanced settings > Secrets**, paste:
+
+```toml
+ANTHROPIC_API_KEY = "sk-ant-..."
+ANTHROPIC_MODEL = "claude-opus-5-5"
+DATABASE_URL = "postgresql://...neon.tech/neondb?sslmode=require"
+STORAGE_BACKEND = "s3"
+S3_BUCKET = "peoples-problem"
+S3_ENDPOINT_URL = "https://<account-id>.r2.cloudflarestorage.com"
+AWS_ACCESS_KEY_ID = "..."
+AWS_SECRET_ACCESS_KEY = "..."
+ADMIN_USERNAME = "admin"
+ADMIN_PASSWORD = "choose-a-strong-password"
+OCR_DPI = "250"
+OCR_WORKERS = "1"
+```
+
+   `packages.txt` installs Tesseract (Odia), OCRmyPDF and the Noto Oriya font automatically.
+   Streamlit exposes these top-level secrets to the app as environment variables.
+4. Deploy. You get a `https://<name>.streamlit.app` URL. Users sign in with the app's own login. You can
+   also make the app private in its sharing settings and invite viewers by email.
+
+Large broadsheets are processed one page at a time (`OCR_WORKERS=1`) to stay within the free memory
+limit. If the app restarts mid-run, press **Re-run** on the report.
+
 ## Configuration
 
 See `.env.example` for every setting. The important ones:
