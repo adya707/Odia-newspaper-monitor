@@ -86,7 +86,13 @@ Everything runs in the cloud. Your computer is only needed for the browser.
 **Optional S3/R2 storage:** set `STORAGE_BACKEND=s3`, `S3_BUCKET`, `S3_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`
 and `AWS_SECRET_ACCESS_KEY`. You can then remove the disk from `render.yaml`.
 
-## Free deployment (Streamlit Community Cloud + Neon + Cloudflare R2)
+## Free deployment (Streamlit Community Cloud + Supabase, or Neon + Cloudflare R2)
+
+**Supabase** gives both the database and the file storage from one free account. Use its connection
+string (Session pooler) as `DATABASE_URL`. Create a private Storage bucket and S3 access keys
+(Project Settings > Storage > S3 Connection). Then set `S3_ENDPOINT_URL=https://<ref>.supabase.co/storage/v1/s3`
+and set `S3_REGION` to the project's region.
+
 
 This option has no hosting cost. The free tiers have small memory limits, the app sleeps when idle,
 and the disk is wiped on restart. That's why the database and files live on free external services.

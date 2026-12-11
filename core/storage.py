@@ -53,7 +53,12 @@ class S3Storage:
         import boto3
 
         self.bucket = config.S3_BUCKET
-        self.client = boto3.client("s3", endpoint_url=config.S3_ENDPOINT_URL, region_name=config.S3_REGION)
+        from botocore.config import Config
+
+        self.client = boto3.client(
+            "s3", endpoint_url=config.S3_ENDPOINT_URL, region_name=config.S3_REGION,
+            config=Config(s3={"addressing_style": config.S3_ADDRESSING_STYLE}),
+        )
 
     def put(self, key: str, data: bytes) -> str:
         extra = {"ServerSideEncryption": "AES256"} if config.S3_SSE else {}

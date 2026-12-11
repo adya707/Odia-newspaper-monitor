@@ -33,6 +33,7 @@ STORAGE_BACKEND = _env("STORAGE_BACKEND", "local").lower()
 S3_BUCKET = _env("S3_BUCKET")
 S3_ENDPOINT_URL = _env("S3_ENDPOINT_URL") or None
 S3_REGION = _env("S3_REGION", "auto")
+S3_ADDRESSING_STYLE = _env("S3_ADDRESSING_STYLE", "path")  # path works for R2, Supabase, MinIO
 S3_SSE = _env("S3_SSE", "0") == "1"  # request AES256 server-side encryption (AWS S3)
 
 # AI model (Claude, via the Anthropic API). ANTHROPIC_API_KEY is read by the SDK itself.
