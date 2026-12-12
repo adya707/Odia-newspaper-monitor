@@ -13,7 +13,7 @@ from core.auth import authenticate, create_user, ensure_admin, set_password
 from core.db import Article, Edition, Job, PageNote, User, init_db, session_scope
 from core.ocr import PDFValidationError, validate_pdf
 from core.pipeline import (
-    build_job_reports, guess_paper_and_date, paper_order, recover_interrupted_jobs, report_basename, reset_job,
+    build_job_reports, delete_job, guess_paper_and_date, paper_order, recover_interrupted_jobs, report_basename, reset_job,
     start_job,
 )
 from core.storage import storage, user_key
@@ -159,6 +159,12 @@ def _active_jobs() -> None:
 
 
 # ----------------------------------------------------------------------------- reports
+def _running_ids() -> set[int]:
+    from core.pipeline import _running
+
+    return {k for k, t in _running.items() if t.is_alive()}
+
+
 def reports_view() -> None:
     st.header("Reports")
     _active_jobs()
@@ -176,7 +182,7 @@ def reports_view() -> None:
                 for e in j.editions:
                     if e.status == "failed":
                         st.error(f"{e.filename}: {e.error[:300]}")
-                c1, c2, c3, c4 = st.columns(4)
+                c1, c2, c3, c4, c5 = st.columns(5)
                 with c1:
                     download("⬇ Excel report", j.excel_key, f"{base}.xlsx",
                              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", f"x{j.id}")
@@ -189,6 +195,17 @@ def reports_view() -> None:
                         reset_job(j.id)
                         start_job(j.id)
                         st.rerun()
+                with c5:
+                    if j.status in ("done", "failed", "queued") and j.id not in _running_ids():
+                        with st.popover("🗑 Delete"):
+                            st.write("Delete this run, its uploaded newspapers, report files and articles? "
+                                     "This cannot be undone.")
+                            if st.button("Yes, delete permanently", key=f"d{j.id}", type="primary"):
+                                if delete_job(j.id, UID):
+                                    st.success("Deleted.")
+                                    st.rerun()
+                                else:
+                                    st.error("Could not delete (it may still be running).")
                 notes = s.query(PageNote).filter(PageNote.job_id == j.id, PageNote.user_id == UID).all()
                 if notes:
                     eds = {e.id: e.newspaper for e in j.editions}

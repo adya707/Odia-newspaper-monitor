@@ -330,3 +330,20 @@ def reset_job(job_id: int) -> None:
             e.pages_done, e.status, e.error = 0, "queued", ""
         job.status, job.progress, job.message = "queued", 0.0, "Queued"
         job.pdf_key = job.excel_key = job.zip_key = None
+
+
+def delete_job(job_id: int, user_id: int) -> bool:
+    """Permanently delete a report run: database rows and all its stored files. Owner only."""
+    with session_scope() as s:
+        job = s.get(Job, job_id)
+        if not job or job.user_id != user_id or job_id in _running:
+            return False
+        s.query(PageNote).filter(PageNote.job_id == job_id).delete()
+        s.query(Article).filter(Article.job_id == job_id).delete()
+        s.query(Edition).filter(Edition.job_id == job_id).delete()
+        s.delete(job)
+    try:
+        storage.delete_prefix(user_key(user_id, f"job{job_id}") + "/")
+    except Exception:
+        log.exception("could not delete files of job %s", job_id)
+    return True
