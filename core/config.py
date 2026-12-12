@@ -62,7 +62,7 @@ S3_SSE = _env("S3_SSE", "0") == "1"  # request AES256 server-side encryption (AW
 
 # AI model (Claude, via the Anthropic API). ANTHROPIC_API_KEY is read by the SDK itself.
 ANTHROPIC_MODEL = _env("ANTHROPIC_MODEL", "claude-opus-5-5")
-ANTHROPIC_EFFORT = _env("ANTHROPIC_EFFORT", "medium")  # low | medium | high
+ANTHROPIC_EFFORT = _env("ANTHROPIC_EFFORT", "high")  # low | medium | high
 _key = _env("ANTHROPIC_API_KEY")
 if _key and not os.environ.get("ANTHROPIC_API_KEY"):
     os.environ["ANTHROPIC_API_KEY"] = _key  # the Anthropic SDK reads it from the environment

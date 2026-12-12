@@ -18,7 +18,7 @@ import pymupdf
 
 from . import config
 from .ai import analyze_page, resized_size
-from .db import Article, Edition, Job, session_scope
+from .db import Article, Edition, Job, PageNote, session_scope
 from .ocr import ocr_page, ocrmypdf_preprocess, is_scanned, validate_pdf
 from .report_excel import build_excel
 from .report_pdf import ArticleRef, build_report, build_single_article, clip_jpeg
@@ -112,15 +112,16 @@ def _process_page(pdf_bytes: bytes, index: int, newspaper: str, pub_date: dt.dat
     arts = []
     for a in result.get("articles", []):
         rect = _article_rect(page.rect, blocks, a.get("block_ids", []), a.get("extra_box_pt"))
-        if rect is None:
-            continue
+        if rect is None:  # never drop a detected article; fall back to the whole page
+            rect = page.rect
         a["rect"] = [rect.x0, rect.y0, rect.x1, rect.y1]
         arts.append(a)
     del pix, jpeg, ocr
     doc.close()
     _free_memory()
     printed = re.sub(r"\D", "", _odia_digits_to_ascii(result.get("printed_page", "")))
-    return {"index": index, "printed_page": printed, "articles": arts}
+    return {"index": index, "printed_page": printed, "articles": arts,
+            "excluded": result.get("excluded", []), "error": result.get("error", "")}
 
 
 def _free_memory() -> None:
@@ -176,6 +177,8 @@ def process_edition(edition_id: int, progress_cb=None, status_cb=None) -> None:
                         location=a["location"], nature=a["nature"], criticism_type=a["criticism_type"],
                         strength=a["strength"], bbox=a["rect"],
                     ))
+                s.add(PageNote(job_id=job_id, edition_id=edition_id, user_id=user_id, pdf_page=res["index"] + 1,
+                               included=len(res["articles"]), excluded=res["excluded"], error=res["error"]))
                 ed = s.get(Edition, edition_id)
                 ed.pages_done += 1
             if progress_cb:
@@ -321,6 +324,7 @@ def reset_job(job_id: int) -> None:
         job = s.get(Job, job_id)
         for a in list(job.articles):
             s.delete(a)
+        s.query(PageNote).filter(PageNote.job_id == job_id).delete()
         for e in job.editions:
             e.pages_done, e.status, e.error = 0, "queued", ""
         job.status, job.progress, job.message = "queued", 0.0, "Queued"

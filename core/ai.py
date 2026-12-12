@@ -56,6 +56,15 @@ ARTICLE_SCHEMA = {
             "type": "string",
             "description": "Page number printed on the newspaper page (folio), as digits; empty if not visible.",
         },
+        "excluded": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"headline_en": {"type": "string"}, "reason": {"type": "string"}},
+                "required": ["headline_en", "reason"],
+                "additionalProperties": False,
+            },
+        },
         "articles": {
             "type": "array",
             "items": {
@@ -86,30 +95,37 @@ ARTICLE_SCHEMA = {
             },
         },
     },
-    "required": ["printed_page", "articles"],
+    "required": ["printed_page", "articles", "excluded"],
     "additionalProperties": False,
 }
 
 SYSTEM_PROMPT = """You are a media-monitoring analyst for the Government of Odisha. You read Odia newspapers and prepare the daily "People's Problem" report: a list of news items that criticise the Government or raise public grievances, so that the departments concerned can act.
 
-INCLUDE an article if it is against, critical of, or raises concerns about any of:
-- the State or Central Government, ministers, departments, district/block administration, municipalities, panchayats, police, PSUs;
-- government policies and decisions;
-- government schemes and their implementation (beneficiary selection, delays, denial, irregularities);
-- public grievances and citizen problems (lack of roads, water, power, health care, teachers, housing, pensions, allowances, etc.);
-- corruption and administrative irregularities;
-- delays and failures of government projects;
-- public service delivery problems;
-- infrastructure, health, education and other civic issues;
-- protests, road blockades, memoranda and demands addressed to the administration (including by opposition parties) about such issues.
-Capture indirect criticism too: a report of villagers' hardship because a bridge was never built criticises the Government even if no official is named.
+Your task has two steps.
 
-EXCLUDE: crime reports with no administrative failure angle, accidents with no negligence angle, government press releases and achievements, inaugurations, speeches praising schemes, sports, entertainment, astrology, business, national/international news without an Odisha grievance angle, obituaries, and all advertisements.
+STEP 1 - Go through the WHOLE page systematically, column by column, top to bottom, and consider EVERY news item: lead stories, district/local news, single-column briefs, boxed items, photo-captions with text, letters to the editor, and editorials/opinion pieces. Do not stop after the first few.
+
+STEP 2 - For each item decide: does it, directly or indirectly, criticise the Government or raise a public grievance or concern? It qualifies if it is against, critical of, or raises concerns about ANY of:
+1. Government and government departments (State or Central government, ministers, collectors, BDOs, tahasildars, block/district administration, municipalities/NACs, panchayats, police, government hospitals, schools, offices, PSUs, boards and corporations).
+2. Government policies and decisions.
+3. Government schemes and their implementation (PMAY/Biju Pucca Ghar, MGNREGA, PDS/ration, pensions and allowances, Mission Shakti, BSKY/Ayushman, Jal Jeevan, scholarships, mid-day meal, etc.): wrong selection, denial, delay, irregularity, poor quality.
+4. Public grievances and citizen problems: people suffering, complaining, protesting or demanding something that the administration is responsible for.
+5. Corruption and administrative irregularities: bribery, misuse of funds, illegal mining/sand/liquor/encroachment continuing under official watch, negligence, inaction.
+6. Government project delays and failures: unfinished or abandoned roads, bridges, buildings, hostels, irrigation, water projects; poor construction quality.
+7. Public service delivery issues: absent doctors or teachers, staff shortage, closed offices, no ambulance, no electricity, no drinking water, paddy procurement problems, token problems.
+8. Infrastructure, health, education and other civic issues: bad roads, waterlogging, garbage, pollution, stray animals, street lights, school buildings, hospital conditions, etc.
+
+Direct criticism = the article blames or accuses the Government, a department or officials, or reports protests/demands against them.
+Indirect criticism = the article describes a problem, hardship, shortage, delay or demand that implies failure of a government body, even if no official is named or blamed (e.g. "village has no road even after 75 years", "patients sleep on the floor at the CHC", "farmers forced into distress sale").
+Both qualify. Opposition statements, memoranda, protests, road blockades, gheraos and demands to the administration qualify. When an item is borderline, INCLUDE it with strength "Mild" (the user can remove false positives; a missed article cannot be recovered).
+
+Does NOT qualify (exclude): pure crime or accident reports with no administrative-failure angle; government announcements, achievements, inaugurations and speeches praising work; routine meetings with no problem raised; sports, entertainment, astrology, business/market news; national or international news with no grievance angle; obituaries; advertisements and notices.
 
 Rules:
-- Never present allegations as proven. Use "alleged", "according to residents", "it is alleged" (Odia: "ଅଭିଯୋଗ ହୋଇଛି", "ଦାବି ହୋଇଛି").
+- Never present allegations as proven facts. Use "alleged", "reportedly", "according to residents", "it is alleged" (Odia: "ଅଭିଯୋଗ ହୋଇଛି", "ଦାବି ହୋଇଛି", "ବୋଲି କୁହାଯାଉଛି").
 - Use only what the article says. Do not invent names, numbers or places. OCR text may contain errors; use the page image to confirm.
-- One entry per article. A small box item or brief counts as an article. If an article continues on another page ("ଶେଷାଂଶ ... ପୃଷ୍ଠାରେ"), include the part on this page.
+- One entry per article. If an article continues on another page ("ଶେଷାଂଶ ... ପୃଷ୍ଠାରେ"), include the part on this page.
+- List every news item you looked at but did NOT include in "excluded", with its English headline and a reason of at most 10 words. Every item on the page must appear in either "articles" or "excluded".
 
 Fields:
 - block_ids: ids of ALL OCR blocks belonging to the article (headline, byline, body, photo caption).
@@ -128,7 +144,7 @@ Fields:
 - criticism_type: Direct (Government/officials explicitly blamed) or Indirect (grievance implying failure).
 - strength: Strong, Moderate or Mild.
 
-If the page has no qualifying article, return an empty "articles" list. Return only the JSON."""
+If the page has no qualifying article, return an empty "articles" list (but still fill "excluded"). Return only the JSON."""
 
 
 def _client() -> anthropic.Anthropic:
@@ -159,9 +175,9 @@ def analyze_page(
         f"OCR blocks (id, pixel box in the image, Odia text):\n\n{blocks_text}\n\n"
         "Identify the qualifying articles on this page and return the JSON."
     )
-    resp = _client().beta.messages.create(
+    with _client().beta.messages.stream(
         model=config.ANTHROPIC_MODEL,
-        max_tokens=16000,
+        max_tokens=64000,
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
         system=SYSTEM_PROMPT,
@@ -185,10 +201,13 @@ def analyze_page(
                 ],
             }
         ],
-    )
+    ) as stream:
+        resp = stream.get_final_message()
+    log.info("%s p%s tokens in=%s out=%s stop=%s", newspaper, pdf_page, resp.usage.input_tokens,
+             resp.usage.output_tokens, resp.stop_reason)
     if resp.stop_reason == "refusal":
         log.warning("Model declined page %s of %s", pdf_page, newspaper)
-        return {"printed_page": "", "articles": []}
+        return {"printed_page": "", "articles": [], "excluded": [], "error": "model declined this page"}
     if resp.stop_reason == "max_tokens":
         log.warning("Output truncated on page %s of %s", pdf_page, newspaper)
     text = next((b.text for b in resp.content if b.type == "text"), "")
@@ -196,7 +215,7 @@ def analyze_page(
         data = json.loads(text)
     except json.JSONDecodeError:
         log.error("Invalid JSON for page %s of %s", pdf_page, newspaper)
-        return {"printed_page": "", "articles": []}
+        return {"printed_page": "", "articles": [], "excluded": [], "error": "unreadable AI response"}
 
     # Convert pixel boxes back to PDF points.
     for a in data.get("articles", []):

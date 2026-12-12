@@ -10,7 +10,7 @@ import streamlit as st
 
 from core import config
 from core.auth import authenticate, create_user, ensure_admin, set_password
-from core.db import Article, Edition, Job, User, init_db, session_scope
+from core.db import Article, Edition, Job, PageNote, User, init_db, session_scope
 from core.ocr import PDFValidationError, validate_pdf
 from core.pipeline import (
     build_job_reports, guess_paper_and_date, paper_order, recover_interrupted_jobs, report_basename, reset_job,
@@ -189,6 +189,19 @@ def reports_view() -> None:
                         reset_job(j.id)
                         start_job(j.id)
                         st.rerun()
+                notes = s.query(PageNote).filter(PageNote.job_id == j.id, PageNote.user_id == UID).all()
+                if notes:
+                    eds = {e.id: e.newspaper for e in j.editions}
+                    errs = [n for n in notes if n.error]
+                    if errs:
+                        st.warning("Pages with problems: " + "; ".join(
+                            f"{eds.get(n.edition_id)} p.{n.pdf_page}: {n.error}" for n in errs))
+                    with st.popover("Items the AI left out (check for misses)"):
+                        rows = [dict(Newspaper=eds.get(n.edition_id), Page=n.pdf_page, Headline=x.get("headline_en", ""),
+                                     Reason=x.get("reason", ""))
+                                for n in sorted(notes, key=lambda n: (n.edition_id, n.pdf_page))
+                                for x in (n.excluded or [])]
+                        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
                 arts = sorted([a for a in j.articles if not a.excluded and a.pdf_key],
                               key=lambda a: (paper_order(a.newspaper), a.pdf_page))
                 if arts:

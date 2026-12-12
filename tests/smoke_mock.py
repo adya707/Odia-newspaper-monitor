@@ -20,7 +20,7 @@ SUMMARY = ("କଟକ- ପରୀକ୍ଷା ପାଇଁ ଏହି ସାରା
 
 def fake_analyze(jpeg, size, ocr, newspaper, pub_date, pdf_page):
     big = sorted(ocr.blocks, key=lambda b: -(b.bbox[2] - b.bbox[0]) * (b.bbox[3] - b.bbox[1]))[:1]
-    return {"printed_page": str(pdf_page), "articles": [{
+    return {"printed_page": str(pdf_page), "excluded": [{"headline_en": "Cricket news", "reason": "sports"}], "articles": [{
         "block_ids": [b.id for b in big], "extra_box_pt": None, "headline_or": big[0].text[:40] if big else "",
         "headline_en": "Test headline", "summary_or": SUMMARY, "summary_en": "Cuttack - test summary.",
         "department": "Works", "category": "Roads, Bridges & Infrastructure", "location": "Cuttack",

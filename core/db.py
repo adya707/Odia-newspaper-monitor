@@ -113,6 +113,20 @@ class Article(Base):
         return self.printed_page or str(self.pdf_page)
 
 
+class PageNote(Base):
+    """What the AI saw on each page: excluded items and errors, so misses can be reviewed."""
+
+    __tablename__ = "page_notes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"), index=True)
+    edition_id: Mapped[int] = mapped_column(ForeignKey("editions.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    pdf_page: Mapped[int] = mapped_column(Integer)
+    included: Mapped[int] = mapped_column(Integer, default=0)
+    excluded: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str] = mapped_column(Text, default="")
+
+
 _engine_kwargs = {"pool_pre_ping": True}
 if config.DATABASE_URL.startswith("sqlite"):
     _engine_kwargs["connect_args"] = {"check_same_thread": False}
