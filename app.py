@@ -19,6 +19,9 @@ from core.pipeline import (
 from core.storage import storage, user_key
 
 logging.basicConfig(level=logging.INFO)
+from core import applog  # noqa: E402
+
+applog.install()
 st.set_page_config(page_title="People's Problem - Odia Newspaper Monitor", page_icon="📰", layout="wide")
 BAR = "#257de0"
 
@@ -72,7 +75,7 @@ with st.sidebar:
     st.markdown(f"**{USER['full_name'] or USER['username']}**")
     pages = ["Upload & Process", "Reports", "Articles", "Dashboard"]
     if USER["is_admin"]:
-        pages.append("Users")
+        pages += ["Users", "Activity log"]
     pages.append("My account")
     view = st.radio("Menu", pages, label_visibility="collapsed")
     if st.button("Sign out"):
@@ -405,6 +408,22 @@ def users_view() -> None:
         st.rerun()
 
 
+def log_view() -> None:
+    st.header("Activity log")
+    st.caption("Recent processing messages since the app last started (newest at the bottom). "
+               "Keys and passwords are hidden.")
+    with session_scope() as s:
+        for j in s.query(Job).filter(Job.status.in_(["queued", "running"])).all():
+            st.info(f"Report {j.report_date:%d.%m.%Y} ({j.status}): {j.message}")
+    only_err = st.checkbox("Show only warnings and errors")
+    rows = applog.lines()
+    if only_err:
+        rows = [r for r in rows if " WARNING " in r or " ERROR " in r]
+    st.code("\n".join(rows[-300:]) or "(no log lines yet)", language=None)
+    if st.button("Refresh"):
+        st.rerun()
+
+
 def account_view() -> None:
     st.header("My account")
     with st.form("pw"):
@@ -427,5 +446,6 @@ def account_view() -> None:
     "Articles": articles_view,
     "Dashboard": dashboard_view,
     "Users": users_view,
+    "Activity log": log_view,
     "My account": account_view,
 }[view]()
