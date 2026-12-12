@@ -14,6 +14,7 @@ import traceback
 import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+import anthropic
 import pymupdf
 
 from . import config
@@ -158,12 +159,44 @@ def process_edition(edition_id: int, progress_cb=None, status_cb=None) -> None:
         ed = s.get(Edition, edition_id)
         ed.page_count, ed.is_scanned = n, scanned
 
-    seen: set[str] = set()
+    # Resume support: skip pages that already finished successfully in an earlier attempt.
+    with session_scope() as s:
+        done_pages = {pn.pdf_page for pn in s.query(PageNote).filter(
+            PageNote.edition_id == edition_id, PageNote.error == "").all()}
+        seen = {re.sub(r"\s+", "", a.headline_or)[:60]
+                for a in s.query(Article).filter(Article.edition_id == edition_id).all()}
+        ed = s.get(Edition, edition_id)
+        ed.pages_done = len(done_pages)
+    todo = [i for i in range(n) if i + 1 not in done_pages]
+    stop = threading.Event()  # set on errors that will repeat on every page (no credit, bad key)
+
+    def work(i: int) -> dict:
+        if stop.is_set():
+            return {"index": i, "fatal": True, "error": "skipped after an earlier error"}
+        try:
+            return _process_page(data, i, newspaper, pub_date, status_cb)
+        except Exception as e:  # record the page as failed; Resume will retry it
+            log.exception("%s page %s failed", newspaper, i + 1)
+            msg = str(e)
+            fatal = isinstance(e, (anthropic.AuthenticationError, anthropic.PermissionDeniedError)) or \
+                "credit balance" in msg.lower()
+            if fatal:
+                stop.set()
+            return {"index": i, "fatal": fatal, "error": msg[:500]}
+
+    errors: list[str] = []
     with ThreadPoolExecutor(max_workers=max(1, config.OCR_WORKERS)) as pool:
-        futures = [pool.submit(_process_page, data, i, newspaper, pub_date, status_cb) for i in range(n)]
+        futures = [pool.submit(work, i) for i in todo]
         for fut in as_completed(futures):
             res = fut.result()
             with session_scope() as s:
+                s.query(PageNote).filter(PageNote.edition_id == edition_id,
+                                         PageNote.pdf_page == res["index"] + 1).delete()
+                if "articles" not in res:
+                    errors.append(f"p.{res['index'] + 1}: {res['error']}")
+                    s.add(PageNote(job_id=job_id, edition_id=edition_id, user_id=user_id,
+                                   pdf_page=res["index"] + 1, included=0, excluded=[], error=res["error"]))
+                    continue
                 for a in res["articles"]:
                     sig = re.sub(r"\s+", "", a["headline_or"])[:60]
                     if sig and sig in seen:
@@ -179,12 +212,19 @@ def process_edition(edition_id: int, progress_cb=None, status_cb=None) -> None:
                     ))
                 s.add(PageNote(job_id=job_id, edition_id=edition_id, user_id=user_id, pdf_page=res["index"] + 1,
                                included=len(res["articles"]), excluded=res["excluded"], error=res["error"]))
-                ed = s.get(Edition, edition_id)
-                ed.pages_done += 1
+                if not res["error"]:
+                    s.get(Edition, edition_id).pages_done += 1
+                else:
+                    errors.append(f"p.{res['index'] + 1}: {res['error']}")
             if progress_cb:
                 progress_cb()
     with session_scope() as s:
-        s.get(Edition, edition_id).status = "done"
+        ed = s.get(Edition, edition_id)
+        if errors:
+            ed.status = "failed"
+            ed.error = f"{len(errors)} page(s) not processed - press Resume to retry them. First error: {errors[0]}"
+        else:
+            ed.status, ed.error = "done", ""
 
 
 def edition_pdf_bytes(ed: Edition) -> bytes:
@@ -273,6 +313,8 @@ def _run_job(job_id: int) -> None:
         for eid in edition_ids:
             with session_scope() as s:
                 ed = s.get(Edition, eid)
+                if ed.status == "done":  # already complete (Resume)
+                    continue
                 label = f"{ed.newspaper} {ed.pub_date:%d.%m.%Y}"
             update(f"Reading {label}")
             try:
@@ -290,7 +332,7 @@ def _run_job(job_id: int) -> None:
             job.status = "done"
             job.progress = 1.0
             job.message = f"{len(job.articles)} articles found" + (
-                f"; {len(failed)} file(s) failed" if failed else "")
+                f"; {len(failed)} newspaper(s) incomplete - press Resume" if failed else "")
             job.finished_at = dt.datetime.utcnow()
     except Exception as e:
         log.exception("job %s failed", job_id)
@@ -347,3 +389,13 @@ def delete_job(job_id: int, user_id: int) -> bool:
     except Exception:
         log.exception("could not delete files of job %s", job_id)
     return True
+
+
+def resume_job(job_id: int) -> None:
+    """Continue a run: keep finished pages, redo failed or missing pages, rebuild the report."""
+    with session_scope() as s:
+        job = s.get(Job, job_id)
+        for e in job.editions:
+            if e.status != "done":
+                e.status = "queued"
+        job.status, job.message = "queued", "Resuming"

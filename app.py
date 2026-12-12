@@ -13,7 +13,7 @@ from core.auth import authenticate, create_user, ensure_admin, set_password
 from core.db import Article, Edition, Job, PageNote, User, init_db, session_scope
 from core.ocr import PDFValidationError, validate_pdf
 from core.pipeline import (
-    build_job_reports, delete_job, guess_paper_and_date, paper_order, recover_interrupted_jobs, report_basename, reset_job,
+    build_job_reports, delete_job, guess_paper_and_date, resume_job, paper_order, recover_interrupted_jobs, report_basename, reset_job,
     start_job,
 )
 from core.storage import storage, user_key
@@ -182,7 +182,7 @@ def reports_view() -> None:
                 for e in j.editions:
                     if e.status == "failed":
                         st.error(f"{e.filename}: {e.error[:300]}")
-                c1, c2, c3, c4, c5 = st.columns(5)
+                c1, c2, c3, c4, c5, c6 = st.columns(6)
                 with c1:
                     download("⬇ Excel report", j.excel_key, f"{base}.xlsx",
                              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", f"x{j.id}")
@@ -190,8 +190,16 @@ def reports_view() -> None:
                     download("⬇ People's Problem PDF", j.pdf_key, f"{base}.pdf", "application/pdf", f"p{j.id}")
                 with c3:
                     download("⬇ All (ZIP)", j.zip_key, f"{base}.zip", "application/zip", f"z{j.id}")
+                with c6:
+                    incomplete = any(e.status != "done" for e in j.editions)
+                    if j.status in ("done", "failed") and incomplete and j.id not in _running_ids() and \
+                            st.button("▶ Resume", key=f"res{j.id}", help="Redo only the pages that failed"):
+                        resume_job(j.id)
+                        start_job(j.id)
+                        st.rerun()
                 with c4:
-                    if j.status in ("done", "failed") and st.button("Re-run", key=f"r{j.id}"):
+                    if j.status in ("done", "failed") and st.button("Re-run", key=f"r{j.id}",
+                                                                     help="Start again from the first page"):
                         reset_job(j.id)
                         start_job(j.id)
                         st.rerun()
