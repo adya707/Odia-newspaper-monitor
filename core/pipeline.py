@@ -225,7 +225,8 @@ def build_job_reports(job_id: int) -> None:
                 department=a.department, category=a.category, location=a.location, nature=a.nature,
                 criticism_type=a.criticism_type, pdf_name=pdf_name,
             ))
-        papers = sorted({e.newspaper for e in editions.values()}, key=lambda p: (paper_order(p), p))
+        eds_sorted = sorted(editions.values(), key=lambda e: (paper_order(e.newspaper), e.newspaper, e.pub_date))
+        papers = list(dict.fromkeys(f"{e.newspaper} ({e.pub_date:%d.%m.%Y})" for e in eds_sorted))
         pdf = build_report(report_date, papers, refs)
         xlsx = build_excel(report_date, rows)
         buf = io.BytesIO()

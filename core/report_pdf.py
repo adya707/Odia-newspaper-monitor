@@ -64,11 +64,21 @@ def add_cover(doc: pymupdf.Document, report_date: dt.date, papers: list[str]) ->
     page.insert_font(fontname="carlitob", fontfile=CARLITO_B)
     _centered(page, 151, config.REPORT_TITLE, _carlito_b, "carlitob", 36)
     _centered(page, 421, report_date.strftime("%d %b %Y"), _carlito_b, "carlitob", 36)
-    line = ", ".join(papers)
-    size = 10.0
-    while _tiro.text_length(line, fontsize=size) > (RIGHT - LEFT) and size > 6:
-        size -= 0.5
-    _centered(page, 459, line, _tiro, "tiro", size)
+    # "Newspapers read" block just below the date
+    _centered(page, 458, "Newspapers read", _carlito_b, "carlitob", 13)
+    size, width = 11.0, RIGHT - LEFT
+    lines, cur = [], ""
+    for p in papers:
+        cand = f"{cur}, {p}" if cur else p
+        if _tiro.text_length(cand, fontsize=size) > width and cur:
+            lines.append(cur + ",")
+            cur = p
+        else:
+            cur = cand
+    if cur:
+        lines.append(cur)
+    for i, ln in enumerate(lines):
+        _centered(page, 476 + i * 15, ln, _tiro, "tiro", size)
 
 
 def _draw_table(page: pymupdf.Page, rows: list[tuple[str, str]]) -> float:
