@@ -13,7 +13,7 @@ from core.auth import authenticate, create_user, ensure_admin, set_password
 from core.db import Article, Edition, Job, PageNote, User, init_db, session_scope
 from core.ocr import PDFValidationError, validate_pdf
 from core.pipeline import (
-    build_job_reports, delete_job, guess_paper_and_date, resume_job, paper_order, recover_interrupted_jobs, report_basename, reset_job,
+    build_job_reports, build_zip, delete_job, guess_paper_and_date, resume_job, paper_order, recover_interrupted_jobs, report_basename, reset_job,
     start_job,
 )
 from core.storage import storage, user_key
@@ -192,9 +192,30 @@ def reports_view() -> None:
                 with c2:
                     download("⬇ People's Problem PDF", j.pdf_key, f"{base}.pdf", "application/pdf", f"p{j.id}")
                 with c3:
-                    download("⬇ All (ZIP)", j.zip_key, f"{base}.zip", "application/zip", f"z{j.id}")
+                    if j.pdf_key:
+                        zk = f"zip{j.id}"
+                        if zk in st.session_state:
+                            name, data = st.session_state[zk]
+                            st.download_button("⬇ Save ZIP", data, file_name=name, mime="application/zip",
+                                               key=f"z{j.id}")
+                        elif st.button("📦 Prepare ZIP", key=f"pz{j.id}", help="Excel + PDF + all article PDFs"):
+                            with st.spinner("Preparing ZIP..."):
+                                res = build_zip(j.id, UID)
+                            if res:
+                                st.session_state[zk] = res
+                                st.rerun()
                 with c6:
                     incomplete = any(e.status != "done" for e in j.editions)
+                    if j.status == "failed" and not incomplete and j.id not in _running_ids() and \
+                            st.button("🔄 Rebuild report", key=f"rb{j.id}",
+                                      help="Make the Excel/PDF again from the articles already found"):
+                        with st.spinner("Rebuilding report..."):
+                            build_job_reports(j.id)
+                        with session_scope() as s2:
+                            jj = s2.get(Job, j.id)
+                            jj.status, jj.progress = "done", 1.0
+                            jj.message = f"{sum(1 for a in jj.articles if not a.excluded)} articles found"
+                        st.rerun()
                     if j.status in ("done", "failed") and incomplete and j.id not in _running_ids() and \
                             st.button("▶ Resume", key=f"res{j.id}", help="Redo only the pages that failed"):
                         resume_job(j.id)

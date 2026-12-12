@@ -95,7 +95,8 @@ def _draw_table(page: pymupdf.Page, rows: list[tuple[str, str]]) -> float:
     return y
 
 
-def add_article_page(doc: pymupdf.Document, art: ArticleRef, src: pymupdf.Document | None = None) -> None:
+def add_article_page(doc: pymupdf.Document, art: ArticleRef, src: pymupdf.Document | None = None,
+                     quality: float = 1.0) -> None:
     page = doc.new_page(width=A4.width, height=A4.height)
     _header_footer(page, doc.page_count)
     table_bottom = _draw_table(
@@ -138,7 +139,9 @@ def add_article_page(doc: pymupdf.Document, art: ArticleRef, src: pymupdf.Docume
     w, h = clip.width * scale, clip.height * scale
     x0 = avail.x0 + (avail.width - w) / 2
     y0 = avail.y0 + (avail.height - h) / 2
-    page.insert_image(pymupdf.Rect(x0, y0, x0 + w, y0 + h), stream=clip_jpeg(src[art.pdf_page_index], clip))
+    # Render just sharp enough for the space it fills (about 170 dpi as printed) to keep files small.
+    dpi = max(60, min(config.CLIP_DPI, int(170 * scale * quality)))
+    page.insert_image(pymupdf.Rect(x0, y0, x0 + w, y0 + h), stream=clip_jpeg(src[art.pdf_page_index], clip, dpi))
     if own:
         src.close()
 
@@ -146,7 +149,7 @@ def add_article_page(doc: pymupdf.Document, art: ArticleRef, src: pymupdf.Docume
 def clip_jpeg(page: pymupdf.Page, clip: pymupdf.Rect, dpi: int | None = None) -> bytes:
     """Rasterise one article region of a newspaper page as a JPEG (the sample uses image clippings)."""
     pix = page.get_pixmap(dpi=dpi or config.CLIP_DPI, clip=clip, alpha=False)
-    return pix.tobytes("jpeg", jpg_quality=85)
+    return pix.tobytes("jpeg", jpg_quality=78)
 
 
 def _html(text: str) -> str:
@@ -155,7 +158,7 @@ def _html(text: str) -> str:
     return "<p>" + html.escape(text).replace("\n", "<br>") + "</p>"
 
 
-def build_report(report_date: dt.date, papers: list[str], articles: list[ArticleRef]) -> bytes:
+def build_report(report_date: dt.date, papers: list[str], articles: list[ArticleRef], quality: float = 1.0) -> bytes:
     doc = pymupdf.open()
     add_cover(doc, report_date, papers)
     cache: dict[int, pymupdf.Document] = {}
@@ -163,7 +166,7 @@ def build_report(report_date: dt.date, papers: list[str], articles: list[Article
         key = id(a.src_pdf)
         if key not in cache:
             cache[key] = pymupdf.open(stream=a.src_pdf, filetype="pdf")
-        add_article_page(doc, a, cache[key])
+        add_article_page(doc, a, cache[key], quality)
         pymupdf.TOOLS.store_shrink(100)
     for d in cache.values():
         d.close()

@@ -268,16 +268,35 @@ def build_job_reports(job_id: int) -> None:
         eds_sorted = sorted(editions.values(), key=lambda e: (paper_order(e.newspaper), e.newspaper, e.pub_date))
         papers = list(dict.fromkeys(f"{e.newspaper} ({e.pub_date:%d.%m.%Y})" for e in eds_sorted))
         pdf = build_report(report_date, papers, refs)
+        quality = 1.0
+        while len(pdf) > 45e6 and quality > 0.4:  # stay under the storage per-file limit (50 MB on free tiers)
+            quality -= 0.2
+            log.info("report PDF %.0f MB, re-rendering clippings at %.0f%%", len(pdf) / 1e6, quality * 100)
+            pdf = build_report(report_date, papers, refs, quality)
         xlsx = build_excel(report_date, rows)
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-            z.writestr(f"{base}.xlsx", xlsx)
-            z.writestr(f"{base}.pdf", pdf)
-            for name, b in singles:
-                z.writestr(f"articles/{name}", b)
+        log.info("report %s: PDF %.1f MB, Excel %.1f MB, %d article PDFs", base, len(pdf) / 1e6,
+                 len(xlsx) / 1e6, len(singles))
         job.pdf_key = storage.put(user_key(user_id, f"job{job_id}", f"{base}.pdf"), pdf)
         job.excel_key = storage.put(user_key(user_id, f"job{job_id}", f"{base}.xlsx"), xlsx)
-        job.zip_key = storage.put(user_key(user_id, f"job{job_id}", f"{base}.zip"), buf.getvalue())
+        job.zip_key = None  # the ZIP is assembled on demand (storage tiers limit object size)
+
+
+def build_zip(job_id: int, user_id: int) -> tuple[str, bytes] | None:
+    """Assemble Excel + report PDF + all article PDFs into one ZIP, on demand."""
+    with session_scope() as s:
+        job = s.get(Job, job_id)
+        if not job or job.user_id != user_id or not job.pdf_key:
+            return None
+        base = report_basename(job.report_date)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            if job.excel_key:
+                z.writestr(f"{base}.xlsx", storage.get(job.excel_key))
+            z.writestr(f"{base}.pdf", storage.get(job.pdf_key))
+            for a in job.articles:
+                if a.pdf_key and not a.excluded:
+                    z.writestr(f"articles/{a.pdf_key.rsplit('/', 1)[-1]}", storage.get(a.pdf_key))
+        return f"{base}.zip", buf.getvalue()
 
 
 def run_job(job_id: int) -> None:
